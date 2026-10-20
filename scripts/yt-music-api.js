@@ -29,7 +29,7 @@ export class YTMusicAPI {
       url.searchParams.append(key, value);
     });
 
-    const headers = {};
+    const headers = this.getAccountHeaders();
     if (this.authToken) {
       headers.Authorization = this.authToken;
     }
@@ -67,6 +67,7 @@ export class YTMusicAPI {
     const url = this.baseURL + endpoint;
 
     const headers = {
+      ...this.getAccountHeaders(),
       'Content-Type': 'application/json',
       accept: '*/*'
     };
@@ -112,7 +113,35 @@ export class YTMusicAPI {
    * Gets Innertube context from page configuration
    */
   getInnertubeContext() {
-    return window.ytcfg?.data_?.INNERTUBE_CONTEXT || window.ytcfg?.INNERTUBE_CONTEXT || {};
+    const context = window.ytcfg?.data_?.INNERTUBE_CONTEXT || window.ytcfg?.INNERTUBE_CONTEXT || {};
+    // With a brand/channel account active, requests must say who they act on behalf of,
+    // otherwise YouTube answers for the primary Google account.
+    const delegatedId = this.getYtcfgValue('DELEGATED_SESSION_ID');
+    if (!delegatedId) return context;
+    return { ...context, user: { ...context.user, onBehalfOfUser: delegatedId } };
+  }
+
+  /**
+   * Reads a value from the page configuration
+   */
+  getYtcfgValue(key) {
+    return window.ytcfg?.get?.(key) ?? window.ytcfg?.data_?.[key];
+  }
+
+  /**
+   * Headers that tell YouTube which signed-in account (and brand account) to use
+   */
+  getAccountHeaders() {
+    const headers = {};
+    const sessionIndex = this.getYtcfgValue('SESSION_INDEX');
+    if (sessionIndex !== undefined && sessionIndex !== null) {
+      headers['X-Goog-AuthUser'] = String(sessionIndex);
+    }
+    const delegatedId = this.getYtcfgValue('DELEGATED_SESSION_ID');
+    if (delegatedId) {
+      headers['X-Goog-PageId'] = delegatedId;
+    }
+    return headers;
   }
 
   async fetchBrowsePlaylists(browseId) {

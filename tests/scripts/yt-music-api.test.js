@@ -122,6 +122,59 @@ describe('YTMusicAPI', () => {
     it('should return empty object if no context found', () => {
       expect(api.getInnertubeContext()).toEqual({});
     });
+
+    it('should add onBehalfOfUser when a brand account is active', () => {
+      global.window.ytcfg = {
+        data_: {
+          INNERTUBE_CONTEXT: { client: { name: 'WEB' }, user: { lockedSafetyMode: false } },
+          DELEGATED_SESSION_ID: 'brand-123'
+        }
+      };
+      expect(api.getInnertubeContext()).toEqual({
+        client: { name: 'WEB' },
+        user: { lockedSafetyMode: false, onBehalfOfUser: 'brand-123' }
+      });
+    });
+  });
+
+  describe('getAccountHeaders', () => {
+    it('should return no headers when ytcfg is unavailable', () => {
+      expect(api.getAccountHeaders()).toEqual({});
+    });
+
+    it('should return auth user and page id for a brand account', () => {
+      global.window.ytcfg = { data_: { SESSION_INDEX: 1, DELEGATED_SESSION_ID: 'brand-123' } };
+      expect(api.getAccountHeaders()).toEqual({
+        'X-Goog-AuthUser': '1',
+        'X-Goog-PageId': 'brand-123'
+      });
+    });
+
+    it('should prefer ytcfg.get over data_', () => {
+      global.window.ytcfg = {
+        get: key => ({ SESSION_INDEX: 0, DELEGATED_SESSION_ID: 'from-get' })[key],
+        data_: { SESSION_INDEX: 5, DELEGATED_SESSION_ID: 'from-data' }
+      };
+      expect(api.getAccountHeaders()).toEqual({
+        'X-Goog-AuthUser': '0',
+        'X-Goog-PageId': 'from-get'
+      });
+    });
+
+    it('should send account headers on POST and GET requests', async () => {
+      global.window.ytcfg = { data_: { SESSION_INDEX: 2, DELEGATED_SESSION_ID: 'brand-123' } };
+      global.fetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+
+      await api.makePostRequest('/post', {});
+      await api.makeGetRequest('/get');
+
+      for (const call of global.fetch.mock.calls) {
+        expect(call[1].headers).toMatchObject({
+          'X-Goog-AuthUser': '2',
+          'X-Goog-PageId': 'brand-123'
+        });
+      }
+    });
   });
 
   describe('getPlaylists', () => {
